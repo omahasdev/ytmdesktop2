@@ -12,6 +12,8 @@ import { debounce } from "lodash-es";
 const TRAY_VIEW_WIDTH = 420;
 const TRAY_VIEW_HEIGHT = 168;
 const TRAY_VIEW_QUEUE_HEIGHT = 400;
+/** A tray click takes focus from the main window, so a blur this recent means the main window was in front. Longer than the Windows double-click time. */
+const MAIN_RECENT_BLUR_MS = 1000;
 
 function clampToVisibleWorkArea(x: number, y: number, width: number, height: number): { x: number; y: number } {
 	const b = screen.getDisplayNearestPoint({ x, y }).workArea;
@@ -31,6 +33,10 @@ export default class TrayViewProvider extends BaseProvider implements AfterInit,
 	private persistMoved = debounce(() => this._saveWindowState?.(), 250);
 	private _settingsWired = false;
 	private _queueOpen = false;
+	/** Bumped on each main window request so a toggle that is still creating the window does not show it afterwards. */
+	private _mainRequestCount = 0;
+	private _blurWatchedMain: BrowserWindow | null = null;
+	private _mainBlurredAt = 0;
 
 	constructor(_app: App) {
 		super("trayView");
@@ -55,6 +61,13 @@ export default class TrayViewProvider extends BaseProvider implements AfterInit,
 			});
 		}
 		void this.tryRestorePinned();
+		const main = this.windowContext.main;
+		if (main && main !== this._blurWatchedMain) {
+			this._blurWatchedMain = main;
+			main.on("blur", () => {
+				this._mainBlurredAt = Date.now();
+			});
+		}
 	}
 
 	private async tryRestorePinned() {
@@ -307,6 +320,7 @@ export default class TrayViewProvider extends BaseProvider implements AfterInit,
 	}
 
 	async openMain(): Promise<void> {
+		this._mainRequestCount++;
 		await this.hide();
 		const main = this.windowContext.main;
 		if (!main || main.isDestroyed()) return;
@@ -317,8 +331,20 @@ export default class TrayViewProvider extends BaseProvider implements AfterInit,
 		main.moveTop();
 	}
 
+	/** Minimizes the main window when it is in front, otherwise opens it or brings it to the front. */
+	async toggleMain(): Promise<void> {
+		const main = this.windowContext.main;
+		if (!main || main.isDestroyed() || !main.isVisible() || main.isMinimized()) return this.openMain();
+		if (!main.isFocused() && Date.now() - this._mainBlurredAt > MAIN_RECENT_BLUR_MS) return this.openMain();
+		this._mainRequestCount++;
+		await this.hide();
+		main.minimize();
+	}
+
 	async toggle(): Promise<number | null> {
+		const mainRequestCount = this._mainRequestCount;
 		const win = await this.ensureWindow();
+		if (mainRequestCount !== this._mainRequestCount) return null;
 		if (this._pinned) {
 			this.revealPinned(win);
 			win.focus();
