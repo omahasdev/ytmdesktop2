@@ -31,6 +31,8 @@ export default class TrayViewProvider extends BaseProvider implements AfterInit,
 	private persistMoved = debounce(() => this._saveWindowState?.(), 250);
 	private _settingsWired = false;
 	private _queueOpen = false;
+	/** Bumped on each main window request so a toggle that is still creating the window does not show it afterwards. */
+	private _mainRequestCount = 0;
 
 	constructor(_app: App) {
 		super("trayView");
@@ -307,6 +309,7 @@ export default class TrayViewProvider extends BaseProvider implements AfterInit,
 	}
 
 	async openMain(): Promise<void> {
+		this._mainRequestCount++;
 		await this.hide();
 		const main = this.windowContext.main;
 		if (!main || main.isDestroyed()) return;
@@ -317,8 +320,19 @@ export default class TrayViewProvider extends BaseProvider implements AfterInit,
 		main.moveTop();
 	}
 
+	/** Minimizes the main window when it is shown, otherwise opens it. */
+	async toggleMain(): Promise<void> {
+		const main = this.windowContext.main;
+		if (!main || main.isDestroyed() || !main.isVisible() || main.isMinimized()) return this.openMain();
+		this._mainRequestCount++;
+		await this.hide();
+		main.minimize();
+	}
+
 	async toggle(): Promise<number | null> {
+		const mainRequestCount = this._mainRequestCount;
 		const win = await this.ensureWindow();
+		if (mainRequestCount !== this._mainRequestCount) return null;
 		if (this._pinned) {
 			this.revealPinned(win);
 			win.focus();
