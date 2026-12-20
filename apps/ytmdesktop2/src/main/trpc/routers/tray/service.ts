@@ -88,6 +88,11 @@ export default class TrayProvider extends BaseProvider implements AfterInit, OnD
 			this._tray.on("click", () => {
 				void this.trayView.toggle();
 			});
+			// Windows only: macOS sends no double-click (ignored above), Linux has no such event.
+			// The first click of a double-click still toggles the mini-player; toggleMain hides it again.
+			this._tray.on("double-click", () => {
+				void this.trayView.toggleMain();
+			});
 			this._tray.on("right-click", (_ev, bounds) => {
 				try {
 					const menu = this._menu ?? this.buildMenu();

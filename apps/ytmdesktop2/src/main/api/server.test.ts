@@ -1,4 +1,5 @@
 import { get, request } from "node:http";
+import { createServer } from "node:net";
 import type { SettingsStore } from "@main/trpc/routers/settings/service";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -13,11 +14,23 @@ vi.mock("./apiSecurity", async (original) => {
 vi.mock("@main/services/thumbnailCache", () => ({ thumbnailCache: {} }));
 vi.mock("@main/api/resolveEmbedsRoot", () => ({ resolveEmbedsRoot: () => null }));
 
-const port = 20000 + Math.floor(Math.random() * 10000);
-const local = `127.0.0.1:${port}`;
+let port: number;
+let local: string;
 let api: ApiServerHandle;
 
+/** A random port that opens, so the test skips ports that Windows reserves (Hyper-V, WSL) or that are in use. */
+async function freePort(): Promise<number> {
+	for (;;) {
+		const port = 20000 + Math.floor(Math.random() * 10000);
+		const server = createServer();
+		const opened = await new Promise<boolean>((resolve) => server.once("error", () => resolve(false)).listen(port, "127.0.0.1", () => resolve(true)));
+		if (opened) return new Promise((resolve) => server.close(() => resolve(port)));
+	}
+}
+
 beforeAll(async () => {
+	port = await freePort();
+	local = `127.0.0.1:${port}`;
 	api = await startApiServer({
 		config: { api: { port } } as SettingsStore,
 		routes: [],

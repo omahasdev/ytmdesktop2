@@ -144,10 +144,10 @@ export function syncMainWindowStates<
 		toolbarView: WebContentsView;
 	}>,
 >(ctx: T1) {
-	let hidden = false;
 	const handles: Record<string, any[]> = {};
 	const handleStates = () => {
-		if (hidden) return;
+		// Read visibility, not hide/show events: a window shown without a "show" event still gets current back/forward state.
+		if (!ctx.main.isVisible()) return;
 		const state = getWindowState(ctx.main);
 		ctx.sendToAllViews(
 			"mainWindowState",
@@ -159,13 +159,8 @@ export function syncMainWindowStates<
 
 	const subs: Subscription[] = [];
 	subs.push(
-		...["unmaximize", "maximize", "blur", "focus", "minimize", "show", "restore"].map((d) =>
-			fromMainEvent(ctx.main, d)
-				.pipe(tap(() => (hidden = false)))
-				.subscribe(handleStates),
-		),
+		...["unmaximize", "maximize", "blur", "focus", "minimize", "show", "restore"].map((d) => fromMainEvent(ctx.main, d).subscribe(handleStates)),
 		...["will-resize", "will-move"].map((d) => fromMainEvent(ctx.main, d).pipe(debounceTime(50)).subscribe(handleStates)),
-		fromMainEvent(ctx.main, "hide").subscribe(() => (hidden = true)),
 		fromMainEvent(ctx.views.youtubeView.webContents, "did-navigate-in-page").subscribe(handleStates),
 		fromMainEvent(ctx.views.youtubeView.webContents, "will-navigate").subscribe(handleStates),
 		manualSyncEmitter
